@@ -1,0 +1,6 @@
+{
+  "name": "Aether Blade",
+  "description": "Playable 3D prototype and modular Godot 4 (Compatibility renderer) v0.1 source kit with live shader switching and PowerTier scaling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
