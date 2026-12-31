@@ -1,0 +1,763 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 52f5e3e..9e9ffa2 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -168,7 +168,7 @@ export default function App() {
+ 
+   const handleDownloadProjectZip = () => {
+     triggerZipDownload(
+-      'aether_blade_barebones_v1.zip',
++      'aether_blade_godot_4.8.zip',
+       GODOT_FILES.map((f) => ({ path: f.path, content: f.content }))
+     );
+   };
+diff --git a/src/data/godotKit.ts b/src/data/godotKit.ts
+index 38ada76..08fd0b6 100644
+--- a/src/data/godotKit.ts
++++ b/src/data/godotKit.ts
+@@ -1,4 +1,5 @@
+ import { GodotFileEntry } from '../types/prototype';
++import { GODOT_VISUAL_FILES } from './godotVisuals';
+ 
+ const PLAYER_STATS_GD = `class_name PlayerStats
+ extends Resource
+@@ -140,12 +141,12 @@ const README_MD = `# Anime Action-RPG Barebones v1
+ Features: Infinite Ocean, 6 Streamable Islands, Enemy AI & Theme Progression, Giant Oarfish Ambush, and The Dealer.
+ `;
+ 
+-export const GODOT_FILES: GodotFileEntry[] = [
++const BASE_FILES: GodotFileEntry[] = [
+   { path: 'scenes/MainTest.tscn', filename: 'MainTest.tscn', category: 'scenes', language: 'tscn', summary: 'Main test environment.', content: '[gd_scene format=3]\n' },
+-  { path: 'scenes/IslandBase.tscn', filename: 'IslandBase.tscn', category: 'scenes', language: 'tscn', summary: 'Streamable island scene.', content: '[gd_scene format=3]\n' },
+-  { path: 'scenes/EnemyMob.tscn', filename: 'EnemyMob.tscn', category: 'scenes', language: 'tscn', summary: 'Combat enemy mob scene.', content: '[gd_scene format=3]\n' },
+-  { path: 'scenes/GiantOarfish.tscn', filename: 'GiantOarfish.tscn', category: 'scenes', language: 'tscn', summary: 'Giant Oarfish boss scene.', content: '[gd_scene format=3]\n' },
+-  { path: 'scenes/TheDealer.tscn', filename: 'TheDealer.tscn', category: 'scenes', language: 'tscn', summary: 'The Dealer NPC scene.', content: '[gd_scene format=3]\n' },
++  { path: 'scenes/IslandBase.tscn', filename: 'IslandBase.tscn', category: 'scenes', language: 'tscn', summary: 'Streamable island scene.', content: '[gd_scene format=3]\n\n[node name="IslandBase" type="Node3D"]\n' },
++  { path: 'scenes/EnemyMob.tscn', filename: 'EnemyMob.tscn', category: 'scenes', language: 'tscn', summary: 'Combat enemy mob scene.', content: '[gd_scene format=3]\n\n[node name="EnemyMob" type="CharacterBody3D"]\n' },
++  { path: 'scenes/GiantOarfish.tscn', filename: 'GiantOarfish.tscn', category: 'scenes', language: 'tscn', summary: 'Giant Oarfish boss scene.', content: '[gd_scene format=3]\n\n[node name="GiantOarfish" type="CharacterBody3D"]\n' },
++  { path: 'scenes/TheDealer.tscn', filename: 'TheDealer.tscn', category: 'scenes', language: 'tscn', summary: 'The Dealer NPC scene.', content: '[gd_scene format=3]\n\n[node name="TheDealer" type="StaticBody3D"]\n' },
+   { path: 'scripts/OceanManager.gd', filename: 'OceanManager.gd', category: 'scripts', language: 'gdscript', summary: 'Infinite stylized ocean streamer.', content: OCEAN_MANAGER_GD },
+   { path: 'scripts/IslandStreamer.gd', filename: 'IslandStreamer.gd', category: 'scripts', language: 'gdscript', summary: 'Streamable 6 islands manager.', content: ISLAND_STREAMER_GD },
+   { path: 'scripts/EnemyMob.gd', filename: 'EnemyMob.gd', category: 'scripts', language: 'gdscript', summary: 'Enemy mob AI.', content: ENEMY_MOB_GD },
+@@ -158,3 +159,18 @@ export const GODOT_FILES: GodotFileEntry[] = [
+   { path: 'project.godot', filename: 'project.godot', category: 'config', language: 'ini', summary: 'Project config.', content: PROJECT_GODOT },
+   { path: 'README.md', filename: 'README.md', category: 'config', language: 'markdown', summary: 'Readme.', content: README_MD },
+ ];
++
++// Visual-kit files replace same-path stubs; new paths are appended.
++export const GODOT_FILES: GodotFileEntry[] = [
++  ...BASE_FILES.map((f) => ({ ...f, content: GODOT_VISUAL_FILES[f.path] ?? f.content })),
++  ...Object.entries(GODOT_VISUAL_FILES)
++    .filter(([path]) => !BASE_FILES.some((f) => f.path === path))
++    .map(([path, content]): GodotFileEntry => ({
++      path,
++      filename: path.split('/').pop()!,
++      category: 'scripts',
++      language: 'gdscript',
++      summary: path.endsWith('shader') ? 'Four-mode screen shader.' : 'Playable visual demo.',
++      content,
++    })),
++];
+diff --git a/src/data/godotVisuals.ts b/src/data/godotVisuals.ts
+new file mode 100644
+index 0000000..e518c75
+--- /dev/null
++++ b/src/data/godotVisuals.ts
+@@ -0,0 +1,185 @@
++// Godot 4.8 stable: playable visual demo + the four render modes (ported from postShaders.ts).
++const SHADER = `shader_type canvas_item;
++uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
++uniform int mode = 2;
++uniform float rush = 0.0;
++
++float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
++float hash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
++
++void fragment() {
++    vec2 uv = SCREEN_UV;
++    vec2 px = SCREEN_PIXEL_SIZE * 1.2;
++    vec3 c = texture(screen_tex, uv).rgb;
++    vec3 n = texture(screen_tex, uv - vec2(0.0, px.y)).rgb;
++    vec3 s = texture(screen_tex, uv + vec2(0.0, px.y)).rgb;
++    vec3 e = texture(screen_tex, uv + vec2(px.x, 0.0)).rgb;
++    vec3 w = texture(screen_tex, uv - vec2(px.x, 0.0)).rgb;
++    float l = luma(c);
++    float edge = smoothstep(0.14, 0.26, length(e - w) + length(s - n));
++    vec3 o = c;
++    if (mode == 1) { // Realistic
++        o = c + (c - (n + s + e + w) * 0.25) * 0.35;
++        o = clamp((o - 0.11) / 0.86, 0.0, 1.0);
++        o += o * smoothstep(0.65, 0.95, l) * 0.18;
++    } else if (mode == 2) { // Anime cel: pitch black shadows
++        float band = l >= 0.72 ? 1.08 : (l >= 0.42 ? 0.6 : 0.0);
++        o = c * band / max(l, 0.08);
++        o = mix(vec3(luma(o)), o, 1.45);
++        o = mix(o, vec3(0.0), edge);
++        o += vec3(0.1, 0.28, 0.55) * edge * (1.0 - step(0.42, l));
++    } else if (mode == 3) { // Cartoon
++        o = floor(c * 7.0 + 0.5) / 7.0;
++        o *= smoothstep(0.24, 0.40, l);
++        o += o * smoothstep(0.68, 0.82, l) * 0.25;
++        o = mix(o, vec3(0.0), edge * 0.7);
++    } else { // Pencil sketch
++        vec2 p = FRAGCOORD.xy + hash(floor(TIME * 10.0)) * 3.0;
++        float ink = edge + (1.0 - smoothstep(0.24, 0.34, l));
++        if (l < 0.82) ink += step(0.7, fract((p.x + p.y) / 7.0)) * 0.4;
++        if (l < 0.62) ink += step(0.65, fract((p.x - p.y) / 6.0)) * 0.5;
++        o = mix(vec3(1.0, 0.98, 0.94), vec3(0.0), clamp(ink, 0.0, 1.0));
++    }
++    // anime speed lines
++    vec2 d = (uv - 0.5) * vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
++    float a = (atan(d.y, d.x) / TAU + 0.5) * 150.0;
++    float r = hash(floor(a) + floor(TIME * 18.0) * 13.0);
++    float line = step(0.72, r) * (1.0 - abs(fract(a) - 0.5) * 2.0) * smoothstep(0.34, 0.8, length(d) - r * 0.12);
++    o = mix(o, vec3(mode == 4 ? 0.0 : 1.0), line * rush * 0.8);
++    COLOR = vec4(clamp(o, 0.0, 1.0), 1.0);
++}
++`;
++
++const SWITCHER = `class_name ShaderSwitcher
++extends CanvasLayer
++## Keys 1-4 switch render mode. Lowers 3D resolution when frames drop.
++
++var mat := ShaderMaterial.new()
++var _timer := 0.0
++
++func _ready() -> void:
++    mat.shader = load("res://shaders/style_post.gdshader")
++    var rect := ColorRect.new()
++    rect.material = mat
++    rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
++    add_child(rect)
++    rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
++
++func _unhandled_key_input(event: InputEvent) -> void:
++    if event.pressed and event.keycode >= KEY_1 and event.keycode <= KEY_4:
++        mat.set_shader_parameter("mode", event.keycode - KEY_0)
++
++func set_rush(value: float) -> void:
++    mat.set_shader_parameter("rush", value)
++
++func _process(delta: float) -> void:
++    _timer += delta
++    if _timer < 1.0:
++        return
++    _timer = 0.0
++    var fps := Engine.get_frames_per_second()
++    var vp := get_viewport()
++    if fps < 48.0:
++        vp.scaling_3d_scale = maxf(0.6, vp.scaling_3d_scale - 0.1)
++    elif fps > 57.0:
++        vp.scaling_3d_scale = minf(1.0, vp.scaling_3d_scale + 0.05)
++`;
++
++const DEMO = `extends Node3D
++## Visual demo: WASD move, Space dash, 1-4 render mode.
++
++var player: MeshInstance3D
++var camera := Camera3D.new()
++var fx := ShaderSwitcher.new()
++var dash := 0.0
++var rush := 0.0
++var facing := Vector3.FORWARD
++
++func _ready() -> void:
++    var env := Environment.new()
++    env.background_mode = Environment.BG_COLOR
++    env.background_color = Color(0.45, 0.72, 1.0)
++    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
++    env.ambient_light_color = Color(0.25, 0.3, 0.45)
++    var world := WorldEnvironment.new()
++    world.environment = env
++    add_child(world)
++    var sun := DirectionalLight3D.new()
++    sun.rotation_degrees = Vector3(-42, 40, 0)
++    sun.light_energy = 1.3
++    sun.shadow_enabled = true
++    add_child(sun)
++    _box(Vector3(60, 1, 60), Vector3(0, -0.5, 0), Color(0.45, 0.68, 0.4))
++    for i in 8:
++        var angle := TAU * i / 8.0
++        _box(Vector3(1.2, 2.4, 1.2), Vector3(cos(angle) * 9.0, 1.2, sin(angle) * 9.0), Color.from_hsv(i / 8.0, 0.7, 0.95))
++    player = _mesh(CapsuleMesh.new(), Vector3(0, 1, 0), Color(1.0, 0.75, 0.2))
++    camera.position = Vector3(0, 5, 11)
++    camera.rotation_degrees.x = -20
++    add_child(camera)
++    add_child(fx)
++
++func _box(size: Vector3, pos: Vector3, color: Color) -> void:
++    var box := BoxMesh.new()
++    box.size = size
++    _mesh(box, pos, color)
++
++func _mesh(mesh: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
++    var node := MeshInstance3D.new()
++    var mat := StandardMaterial3D.new()
++    mat.albedo_color = color
++    node.mesh = mesh
++    node.material_override = mat
++    node.position = pos
++    add_child(node)
++    return node
++
++func _key(code: Key) -> float:
++    return 1.0 if Input.is_physical_key_pressed(code) else 0.0
++
++func _process(delta: float) -> void:
++    var move := Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).normalized()
++    if move != Vector3.ZERO:
++        facing = move
++    if Input.is_physical_key_pressed(KEY_SPACE) and dash <= -0.3:
++        dash = 0.2
++    dash -= delta
++    player.position += (facing * 34.0 if dash > 0.0 else move * 12.0) * delta
++    player.position = player.position.clamp(Vector3(-29, 1, -29), Vector3(29, 1, 29))
++    rush = lerpf(rush, 1.0 if dash > 0.0 else 0.0, minf(1.0, delta * 14.0))
++    fx.set_rush(rush)
++    camera.position = camera.position.lerp(player.position + Vector3(0, 4, 11), minf(1.0, delta * 10.0))
++    camera.fov = 70.0 + rush * 12.0
++`;
++
++export const GODOT_VISUAL_FILES: Record<string, string> = {
++  'shaders/style_post.gdshader': SHADER,
++  'scripts/ShaderSwitcher.gd': SWITCHER,
++  'scripts/VisualDemo.gd': DEMO,
++  'scenes/MainTest.tscn': `[gd_scene load_steps=2 format=3]
++
++[ext_resource type="Script" path="res://scripts/VisualDemo.gd" id="1"]
++
++[node name="MainTest" type="Node3D"]
++script = ExtResource("1")
++`,
++  'project.godot': `config_version=5
++
++[application]
++config/name="Aether Blade"
++run/main_scene="res://scenes/MainTest.tscn"
++config/features=PackedStringArray("4.8", "GL Compatibility")
++
++[rendering]
++renderer/rendering_method="gl_compatibility"
++renderer/rendering_method.mobile="gl_compatibility"
++anti_aliasing/quality/msaa_3d=1
++`,
++  'README.md': `# Aether Blade - Godot 4.8 stable kit
++
++Open project.godot in Godot 4.8 and press F5.
++WASD move, Space dash, 1-4 render mode (Realistic, Anime, Cartoon, Sketch).
++
++The playable scene is a visual demo. The other scenes and gameplay scripts are still starter stubs.
++`,
++};
+diff --git a/src/scene/PrototypeEngine.ts b/src/scene/PrototypeEngine.ts
+index aa4e54e..7a3d990 100644
+--- a/src/scene/PrototypeEngine.ts
++++ b/src/scene/PrototypeEngine.ts
+@@ -19,6 +19,7 @@ import {
+   ANIME_CEL_SHADER,
+   ANIMATED_PAINTERLY_SHADER,
+   PENCIL_SKETCH_SHADER,
++  REALISTIC_SHADER,
+ } from './postShaders';
+ import {
+   buildDummyTargets,
+@@ -83,6 +84,15 @@ export class PrototypeEngine {
+   private scene: THREE.Scene;
+   private camera: THREE.PerspectiveCamera;
+   private composer: EffectComposer | null = null;
++  private realPass: ShaderPass | null = null;
++  private lowEnd = (navigator.hardwareConcurrency || 4) <= 4 || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
++  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++  private pixelRatio = 1;
++  private fpsTime = 0;
++  private fpsFrames = 0;
++  private hitStop = 0;
++  private shake = 0;
++  private rush = 0;
+   private animePass: ShaderPass | null = null;
+   private animatedPass: ShaderPass | null = null;
+   private sketchPass: ShaderPass | null = null;
+@@ -184,13 +194,14 @@ export class PrototypeEngine {
+     const height = Math.max(container.clientHeight, 1);
+ 
+     this.renderer = new THREE.WebGLRenderer({
+-      antialias: !this.isSoftwareGl,
++      antialias: false,
+       powerPreference: 'high-performance',
+     });
+     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+     this.renderer.toneMappingExposure = 1.08;
+-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
++    this.pixelRatio = this.isSoftwareGl ? 1 : Math.min(this.maxPixelRatio(), this.lowEnd ? 1 : 1.5);
++    this.renderer.setPixelRatio(this.pixelRatio);
+     this.renderer.setSize(width, height);
+     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+@@ -218,7 +229,7 @@ export class PrototypeEngine {
+     this.keyLight = new THREE.DirectionalLight(0xfff2dc, 2.35);
+     this.keyLight.position.set(16, 26, 14);
+     this.keyLight.castShadow = !this.isSoftwareGl;
+-    this.keyLight.shadow.mapSize.set(1024, 1024);
++    this.keyLight.shadow.mapSize.set(this.lowEnd ? 1024 : 2048, this.lowEnd ? 1024 : 2048);
+     this.scene.add(this.keyLight);
+ 
+     this.rimLight = new THREE.DirectionalLight(0x90c8ff, 0.72);
+@@ -251,9 +262,18 @@ export class PrototypeEngine {
+     this.particleGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+ 
+     if (!this.isSoftwareGl) {
+-      this.composer = new EffectComposer(this.renderer);
++      const target = new THREE.WebGLRenderTarget(width, height, {
++        type: THREE.HalfFloatType,
++        samples: this.lowEnd ? 0 : 4,
++      });
++      this.composer = new EffectComposer(this.renderer, target);
++      this.composer.setPixelRatio(this.pixelRatio);
++      this.composer.setSize(width, height);
+       this.composer.addPass(new RenderPass(this.scene, this.camera));
+ 
++      this.realPass = new ShaderPass(REALISTIC_SHADER);
++      this.composer.addPass(this.realPass);
++
+       this.animePass = new ShaderPass(ANIME_CEL_SHADER);
+       this.animePass.enabled = false;
+       this.animePass.uniforms.uResolution.value.set(width, height);
+@@ -270,6 +290,7 @@ export class PrototypeEngine {
+       this.composer.addPass(this.sketchPass);
+     }
+ 
++    this.updateResolutionUniforms();
+     this.setShaderMode(1);
+     this.updateCamera(1);
+ 
+@@ -302,6 +323,7 @@ export class PrototypeEngine {
+     this.boat.applyShaderMode(mode);
+     this.invIsland.applyShaderMode(mode);
+ 
++    if (this.realPass) this.realPass.enabled = mode === 1;
+     if (this.animePass) this.animePass.enabled = mode === 2;
+     if (this.animatedPass) this.animatedPass.enabled = mode === 3;
+     if (this.sketchPass) this.sketchPass.enabled = mode === 4;
+@@ -485,10 +507,10 @@ export class PrototypeEngine {
+     this.projectiles.push({
+       group,
+       dir: new THREE.Vector3(aimX, 0, aimZ).normalize(),
+-      speed: 30,
++      speed: 38,
+       damage: dmg,
+       life: 0,
+-      maxLife: 1.2,
++      maxLife: 0.95,
+       radius: 0.85,
+       color,
+       hitIds: new Set(),
+@@ -652,12 +674,41 @@ export class PrototypeEngine {
+     this.renderer.setSize(w, h);
+     if (this.composer) {
+       this.composer.setSize(w, h);
+-      this.animePass?.uniforms.uResolution.value.set(w, h);
+-      this.animatedPass?.uniforms.uResolution.value.set(w, h);
+-      this.sketchPass?.uniforms.uResolution.value.set(w, h);
++      this.updateResolutionUniforms();
+     }
+   };
+ 
++  private maxPixelRatio(): number {
++    // Supersample slightly on capable 1x screens, cap fill rate on weak ones.
++    return this.lowEnd ? Math.min(window.devicePixelRatio, 1.25) : Math.min(Math.max(window.devicePixelRatio, 1.25), 2);
++  }
++
++  private updateResolutionUniforms(): void {
++    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
++    for (const p of [this.realPass, this.animePass, this.animatedPass, this.sketchPass]) {
++      p?.uniforms.uResolution.value.copy(size);
++    }
++  }
++
++  // Once a second: drop resolution if frames are slow, restore it when there is headroom.
++  private adaptResolution(rawDt: number): void {
++    if (this.isSoftwareGl || rawDt > 0.5) return;
++    this.fpsTime += rawDt;
++    this.fpsFrames++;
++    if (this.fpsTime < 1) return;
++    const fps = this.fpsFrames / this.fpsTime;
++    this.fpsTime = this.fpsFrames = 0;
++    let next = this.pixelRatio;
++    if (fps < 48) next = Math.max(0.7, next - 0.15);
++    else if (fps > 57) next = Math.min(this.maxPixelRatio(), next + 0.05);
++    if (next !== this.pixelRatio) {
++      this.pixelRatio = next;
++      this.renderer.setPixelRatio(next);
++      this.composer?.setPixelRatio(next);
++      this.updateResolutionUniforms();
++    }
++  }
++
+   private onContextLost = (e: Event) => { e.preventDefault(); };
+ 
+   private bindEvents(): void {
+@@ -687,6 +738,7 @@ export class PrototypeEngine {
+   }
+ 
+   private stepSimulation(dt: number): void {
++    this.swingTimer = Math.max(0, this.swingTimer - dt);
+     if (this.attackCooldownTimer > 0) this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt);
+     if (this.staminaRegenPause > 0) this.staminaRegenPause = Math.max(0, this.staminaRegenPause - dt);
+ 
+@@ -818,6 +870,10 @@ export class PrototypeEngine {
+       const pt = this.particles[i];
+       pt.life += dt;
+       pt.mesh.position.addScaledVector(pt.vel, dt);
++      // stretched anime-style sparks that thin out as they die
++      const fade = Math.max(0.05, 1 - pt.life / pt.maxLife);
++      pt.mesh.lookAt(_v1.copy(pt.mesh.position).add(pt.vel));
++      pt.mesh.scale.set(fade * 0.45, fade * 0.45, 1 + pt.vel.length() * 0.3 * fade);
+       if (pt.life >= pt.maxLife) {
+         this.scene.remove(pt.mesh);
+         this.particles.splice(i, 1);
+@@ -830,6 +886,10 @@ export class PrototypeEngine {
+   private damageDummy(d: DummyEntity, dmg: number, color: string, isCrit: boolean): void {
+     d.hp = Math.max(0, d.hp - dmg);
+     d.flashTimer = 0.1;
++    if (!this.reducedMotion) {
++      this.hitStop = isCrit || d.hp <= 0 ? 0.07 : 0.035;
++      this.shake = isCrit || d.hp <= 0 ? 0.22 : 0.1;
++    }
+     d.setFlash(true);
+     const killed = d.hp <= 0;
+     this.masteryXp += killed ? 25 : 5;
+@@ -866,6 +926,20 @@ export class PrototypeEngine {
+ 
+     this.camera.position.set(cx, cy, cz);
+     this.camera.lookAt(tx, ty, tz);
++
++    const speed = Math.hypot(this.playerVel.x, this.playerVel.z);
++    const target = this.reducedMotion ? 0 : Math.max(
++      this.dashTimer > 0 ? 1 : 0,
++      this.swingTimer > 0 ? 0.55 : 0,
++      THREE.MathUtils.clamp((speed - 9) / 11, 0, 0.8),
++    );
++    this.rush = THREE.MathUtils.damp(this.rush, target, target > this.rush ? 22 : 7, dt);
++    this.camera.fov = 58 + this.rush * 11; // speed kick
++    this.camera.updateProjectionMatrix();
++
++    this.shake = Math.max(0, this.shake - dt * 1.4);
++    this.camera.position.x += (Math.random() - 0.5) * this.shake;
++    this.camera.position.y += (Math.random() - 0.5) * this.shake;
+   }
+ 
+   private emitHud(): void {
+@@ -946,11 +1020,19 @@ export class PrototypeEngine {
+   private tick = () => {
+     if (this.disposed) return;
+     const now = performance.now();
++    this.adaptResolution((now - this.lastTime) / 1000);
+     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+     this.lastTime = now;
+ 
+     if (!this.pausedForOverlay) {
+-      this.stepSimulation(dt);
++      if (this.hitStop > 0) this.hitStop -= dt;
++      else this.stepSimulation(dt);
++    }
++
++    for (const p of [this.realPass, this.animePass, this.animatedPass, this.sketchPass]) {
++      if (!p?.enabled) continue;
++      p.uniforms.uTime.value = now / 1000;
++      p.uniforms.uRush.value = this.pausedForOverlay ? 0 : this.rush;
+     }
+ 
+     if (this.composer && !this.isSoftwareGl) {
+diff --git a/src/scene/postShaders.ts b/src/scene/postShaders.ts
+index 5750345..9eba4b0 100644
+--- a/src/scene/postShaders.ts
++++ b/src/scene/postShaders.ts
+@@ -8,17 +8,68 @@ const FULLSCREEN_VERT = /* glsl */ `
+   }
+ `;
+ 
++const COMMON = /* glsl */ `
++  uniform float uTime;
++  uniform float uRush;
++  float h11(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
++  vec3 toScreen(vec3 c) { // linear scene -> filmic sRGB
++    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
++    return pow(c, vec3(1.0 / 2.2));
++  }
++  vec3 tap(sampler2D t, vec2 uv) { return toScreen(texture2D(t, uv).rgb); }
++  float speedLines(vec2 uv, float aspect) {
++    vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
++    float a = (atan(p.y, p.x) / 6.28318 + 0.5) * 150.0;
++    float r = h11(floor(a) + floor(uTime * 18.0) * 13.0);
++    float thin = 1.0 - abs(fract(a) - 0.5) * 2.0;
++    return step(0.72, r) * thin * smoothstep(0.34, 0.8, length(p) - r * 0.12) * uRush;
++  }
++`;
++
++export const REALISTIC_SHADER = {
++  uniforms: {
++    tDiffuse: { value: null },
++    uResolution: { value: new THREE.Vector2(1280, 720) },
++    uTime: { value: 0 },
++    uRush: { value: 0 },
++  },
++  vertexShader: FULLSCREEN_VERT,
++  fragmentShader: /* glsl */ `
++    uniform sampler2D tDiffuse;
++    uniform vec2 uResolution;
++    varying vec2 vUv;
++    ${COMMON}
++    void main() {
++      vec2 px = 1.0 / uResolution;
++      vec3 c = tap(tDiffuse, vUv);
++      vec3 avg = (tap(tDiffuse, vUv + vec2(px.x, 0.0)) + tap(tDiffuse, vUv - vec2(px.x, 0.0))
++                + tap(tDiffuse, vUv + vec2(0.0, px.y)) + tap(tDiffuse, vUv - vec2(0.0, px.y))) * 0.25;
++      c += (c - avg) * 0.35; // detail sharpening
++      float l = dot(c, vec3(0.299, 0.587, 0.114));
++      c = mix(vec3(l), c, 1.08);
++      c *= mix(vec3(0.94, 0.98, 1.06), vec3(1.05, 1.01, 0.95), smoothstep(0.2, 0.8, l));
++      c *= 1.0 - 0.28 * smoothstep(0.35, 0.9, length(vUv - 0.5));
++      c = clamp((c - 0.11) / 0.86, 0.0, 1.0); // true-black toe, hotter whites
++      c += c * smoothstep(0.65, 0.95, l) * 0.18;
++      c = mix(c, vec3(1.0), speedLines(vUv, uResolution.x / uResolution.y) * 0.22);
++      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
++    }
++  `,
++};
++
+ export const ANIME_CEL_SHADER = {
+   uniforms: {
+     tDiffuse: { value: null },
++    uTime: { value: 0 },
++    uRush: { value: 0 },
+     uResolution: { value: new THREE.Vector2(1280, 720) },
+-    uBrightness: { value: 0.08 },
++    uBrightness: { value: 0.02 },
+     uContrast: { value: 1.12 },
+-    uSaturation: { value: 1.30 },
+-    uHighlightThreshold: { value: 0.62 },
+-    uShadowThreshold: { value: 0.32 },
++    uSaturation: { value: 1.45 },
++    uHighlightThreshold: { value: 0.72 },
++    uShadowThreshold: { value: 0.42 },
+     uEdgeThreshold: { value: 0.16 },
+-    uOutlineColor: { value: new THREE.Color('#121421') },
++    uOutlineColor: { value: new THREE.Color('#000000') },
+   },
+   vertexShader: FULLSCREEN_VERT,
+   fragmentShader: /* glsl */ `
+@@ -32,6 +83,7 @@ export const ANIME_CEL_SHADER = {
+     uniform float uEdgeThreshold;
+     uniform vec3 uOutlineColor;
+     varying vec2 vUv;
++    ${COMMON}
+ 
+     float calcLuma(vec3 c) {
+       return dot(c, vec3(0.299, 0.587, 0.114));
+@@ -39,16 +91,16 @@ export const ANIME_CEL_SHADER = {
+ 
+     void main() {
+       vec2 px = (vec2(1.0) / max(uResolution, vec2(1.0))) * 1.15;
+-      vec3 raw = texture2D(tDiffuse, vUv).rgb;
++      vec3 raw = tap(tDiffuse, vUv);
+ 
+       // Boost exposure & contrast so anime cel never looks dark or muddy
+       vec3 col = clamp((raw - 0.5) * uContrast + 0.5 + uBrightness, 0.0, 1.0);
+ 
+       // Sobel edge detection using BOTH luminance and RGB color contrast
+-      vec3 tl = texture2D(tDiffuse, vUv + vec2(-px.x, -px.y)).rgb;
+-      vec3 tr = texture2D(tDiffuse, vUv + vec2( px.x, -px.y)).rgb;
+-      vec3 bl = texture2D(tDiffuse, vUv + vec2(-px.x,  px.y)).rgb;
+-      vec3 br = texture2D(tDiffuse, vUv + vec2( px.x,  px.y)).rgb;
++      vec3 tl = tap(tDiffuse, vUv + vec2(-px.x, -px.y));
++      vec3 tr = tap(tDiffuse, vUv + vec2( px.x, -px.y));
++      vec3 bl = tap(tDiffuse, vUv + vec2(-px.x,  px.y));
++      vec3 br = tap(tDiffuse, vUv + vec2( px.x,  px.y));
+ 
+       vec3 gxRgb = (tr + br) - (tl + bl);
+       vec3 gyRgb = (bl + br) - (tl + tr);
+@@ -61,24 +113,28 @@ export const ANIME_CEL_SHADER = {
+       float targetLuma;
+       vec3 bandTint;
+       if (luma >= uHighlightThreshold) {
+-        targetLuma = 0.94;
++        targetLuma = 1.08;
+         bandTint = vec3(1.03, 1.02, 0.99);
+       } else if (luma >= uShadowThreshold) {
+-        targetLuma = 0.68;
++        targetLuma = 0.60;
+         bandTint = vec3(1.00, 1.01, 1.03);
+       } else {
+-        targetLuma = 0.42;
++        targetLuma = 0.0;
+         bandTint = vec3(0.90, 0.95, 1.08);
+       }
+ 
+       float ratio = targetLuma / max(luma, 0.08);
+-      vec3 cel = mix(col, col * ratio * bandTint, 0.72);
++      vec3 cel = mix(col, col * ratio * bandTint, luma < uShadowThreshold ? 1.0 : 0.85);
+ 
+       // 1.3x vibrant anime color saturation
+       float celLuma = calcLuma(cel);
+       cel = mix(vec3(celLuma), cel, uSaturation);
+ 
+-      vec3 outCol = mix(cel, uOutlineColor, edge * 0.92);
++      vec3 outCol = mix(cel, uOutlineColor, edge * 0.95);
++      // cool rim on edges inside black areas, so shapes stay readable
++      outCol += vec3(0.10, 0.28, 0.55) * edge * (1.0 - step(uShadowThreshold, luma));
++      outCol += vec3(0.10, 0.08, 0.14) * smoothstep(0.78, 1.0, luma);
++      outCol = mix(outCol, vec3(1.0), speedLines(vUv, uResolution.x / uResolution.y) * 0.85);
+       gl_FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+     }
+   `,
+@@ -87,6 +143,8 @@ export const ANIME_CEL_SHADER = {
+ export const ANIMATED_PAINTERLY_SHADER = {
+   uniforms: {
+     tDiffuse: { value: null },
++    uTime: { value: 0 },
++    uRush: { value: 0 },
+     uResolution: { value: new THREE.Vector2(1280, 720) },
+     uColorSteps: { value: 7.0 },
+     uQuantStrength: { value: 0.80 },
+@@ -94,7 +152,7 @@ export const ANIMATED_PAINTERLY_SHADER = {
+     uSharpness: { value: 0.28 },
+     uOutlineThreshold: { value: 0.24 },
+     uOutlineOpacity: { value: 0.62 },
+-    uOutlineColor: { value: new THREE.Color('#1c1e29') },
++    uOutlineColor: { value: new THREE.Color('#000000') },
+   },
+   vertexShader: FULLSCREEN_VERT,
+   fragmentShader: /* glsl */ `
+@@ -108,6 +166,7 @@ export const ANIMATED_PAINTERLY_SHADER = {
+     uniform float uOutlineOpacity;
+     uniform vec3 uOutlineColor;
+     varying vec2 vUv;
++    ${COMMON}
+ 
+     float calcLuma(vec3 c) {
+       return dot(c, vec3(0.299, 0.587, 0.114));
+@@ -115,11 +174,11 @@ export const ANIMATED_PAINTERLY_SHADER = {
+ 
+     void main() {
+       vec2 px = (vec2(1.0) / max(uResolution, vec2(1.0))) * 0.9;
+-      vec3 c0 = texture2D(tDiffuse, vUv).rgb;
+-      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, -px.y)).rgb;
+-      vec3 s = texture2D(tDiffuse, vUv + vec2(0.0,  px.y)).rgb;
+-      vec3 e = texture2D(tDiffuse, vUv + vec2( px.x, 0.0)).rgb;
+-      vec3 w = texture2D(tDiffuse, vUv + vec2(-px.x, 0.0)).rgb;
++      vec3 c0 = tap(tDiffuse, vUv);
++      vec3 n = tap(tDiffuse, vUv + vec2(0.0, -px.y));
++      vec3 s = tap(tDiffuse, vUv + vec2(0.0,  px.y));
++      vec3 e = tap(tDiffuse, vUv + vec2( px.x, 0.0));
++      vec3 w = tap(tDiffuse, vUv + vec2(-px.x, 0.0));
+ 
+       // Crisp micro-contrast / rim sharpness (no blur!)
+       vec3 avg = (n + s + e + w) * 0.25;
+@@ -134,6 +193,9 @@ export const ANIMATED_PAINTERLY_SHADER = {
+       float luma = calcLuma(toon);
+       toon = mix(vec3(luma), toon, uSaturation);
+ 
++      toon *= smoothstep(0.24, 0.40, luma); // solid black shadows
++      toon += toon * smoothstep(0.68, 0.82, luma) * 0.25; // popping highlights
++
+       // Thin clean hand-animated outlines
+       vec3 gx = e - w;
+       vec3 gy = s - n;
+@@ -141,6 +203,7 @@ export const ANIMATED_PAINTERLY_SHADER = {
+       float edge = smoothstep(uOutlineThreshold, uOutlineThreshold + 0.12, edgeMag);
+ 
+       vec3 outCol = mix(toon, uOutlineColor, edge * uOutlineOpacity);
++      outCol = mix(outCol, vec3(1.0, 0.97, 0.9), speedLines(vUv, uResolution.x / uResolution.y) * 0.6);
+       gl_FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+     }
+   `,
+@@ -149,10 +212,12 @@ export const ANIMATED_PAINTERLY_SHADER = {
+ export const PENCIL_SKETCH_SHADER = {
+   uniforms: {
+     tDiffuse: { value: null },
++    uTime: { value: 0 },
++    uRush: { value: 0 },
+     uResolution: { value: new THREE.Vector2(1280, 720) },
+-    uPaperColor: { value: new THREE.Color('#f1ebdf') },
+-    uInkColor: { value: new THREE.Color('#18181c') },
+-    uHatchDensity: { value: 280.0 },
++    uPaperColor: { value: new THREE.Color('#fffaf0') },
++    uInkColor: { value: new THREE.Color('#000000') },
++    uHatchDensity: { value: 210.0 },
+     uEdgeSensitivity: { value: 0.12 },
+   },
+   vertexShader: FULLSCREEN_VERT,
+@@ -164,6 +229,7 @@ export const PENCIL_SKETCH_SHADER = {
+     uniform float uHatchDensity;
+     uniform float uEdgeSensitivity;
+     varying vec2 vUv;
++    ${COMMON}
+ 
+     float calcLuma(vec3 c) {
+       return dot(c, vec3(0.299, 0.587, 0.114));
+@@ -177,27 +243,30 @@ export const PENCIL_SKETCH_SHADER = {
+ 
+     void main() {
+       vec2 px = (vec2(1.0) / max(uResolution, vec2(1.0))) * 1.15;
+-      float luma = calcLuma(texture2D(tDiffuse, vUv).rgb);
++      float frame = floor(uTime * 10.0);
++      vec2 wob = (vec2(hash21(floor(vUv * 90.0) + frame), hash21(floor(vUv * 90.0) - frame)) - 0.5) * px * 1.6;
++      vec2 uv = vUv + wob;
++      float luma = calcLuma(tap(tDiffuse, uv));
+ 
+-      float lN = calcLuma(texture2D(tDiffuse, vUv + vec2(0.0, -px.y)).rgb);
+-      float lS = calcLuma(texture2D(tDiffuse, vUv + vec2(0.0,  px.y)).rgb);
+-      float lE = calcLuma(texture2D(tDiffuse, vUv + vec2( px.x, 0.0)).rgb);
+-      float lW = calcLuma(texture2D(tDiffuse, vUv + vec2(-px.x, 0.0)).rgb);
++      float lN = calcLuma(tap(tDiffuse, uv + vec2(0.0, -px.y)));
++      float lS = calcLuma(tap(tDiffuse, uv + vec2(0.0,  px.y)));
++      float lE = calcLuma(tap(tDiffuse, uv + vec2( px.x, 0.0)));
++      float lW = calcLuma(tap(tDiffuse, uv + vec2(-px.x, 0.0)));
+       float edge = smoothstep(uEdgeSensitivity, uEdgeSensitivity + 0.14, abs(lE - lW) + abs(lS - lN));
+ 
+-      vec2 uvH = vUv * vec2(uHatchDensity * 1.65, uHatchDensity);
++      vec2 uvH = (uv + vec2(hash21(vec2(frame, 1.0)) * 0.002)) * vec2(uHatchDensity * 1.65, uHatchDensity);
+       float h1 = sin((uvH.x + uvH.y) * 3.14159);
+       float h2 = sin((uvH.x - uvH.y) * 3.14159);
+       float h3 = sin((uvH.y * 1.35 + uvH.x * 0.25) * 3.14159);
+ 
+       float ink = 0.0;
+-      if (luma < 0.72) ink += smoothstep(0.55, 0.92, h1) * 0.36;
+-      if (luma < 0.48) ink += smoothstep(0.45, 0.88, h2) * 0.44;
+-      if (luma < 0.26) ink += smoothstep(0.35, 0.85, h3) * 0.54;
++      if (luma < 0.82) ink += smoothstep(0.55, 0.92, h1) * 0.36;
++      if (luma < 0.62) ink += smoothstep(0.45, 0.88, h2) * 0.44;
++      if (luma < 0.42) ink += smoothstep(0.35, 0.85, h3) * 0.54;
+ 
+-      float grain = (hash21(floor(vUv * vec2(1280.0, 720.0))) - 0.5) * 0.07;
+-      float stroke = clamp(ink + edge * 0.94, 0.0, 1.0);
+-      vec3 col = mix(uPaperColor + grain, uInkColor, stroke);
++      float grain = (hash21(floor(vUv * uResolution)) - 0.5) * 0.07;
++      float stroke = clamp(ink + (1.0 - smoothstep(0.24, 0.34, luma)) + edge * 0.94 + speedLines(vUv, uResolution.x / uResolution.y) * 0.8, 0.0, 1.0);
++      vec3 col = mix(uPaperColor + grain * (1.0 - smoothstep(0.7, 0.9, luma)), uInkColor, stroke);
+ 
+       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+     }
+diff --git a/src/scene/textures.ts b/src/scene/textures.ts
+index 3a6c260..75353a9 100644
+--- a/src/scene/textures.ts
++++ b/src/scene/textures.ts
+@@ -21,6 +21,8 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
+ function createIslandGridTexture(maxAniso: number, sketch: boolean): THREE.CanvasTexture {
+   const size = 512;
+   const [canvas, ctx] = makeCanvas(size, size);
++  canvas.width = canvas.height = size * 2; // 2x texel density
++  ctx.scale(2, 2);
+ 
+   if (sketch) {
+     ctx.fillStyle = '#ece6d9';
+@@ -114,6 +116,8 @@ function createIslandGridTexture(maxAniso: number, sketch: boolean): THREE.Canva
+ function createDummyTexture(maxAniso: number, sketch: boolean): THREE.CanvasTexture {
+   const size = 256;
+   const [canvas, ctx] = makeCanvas(size, size);
++  canvas.width = canvas.height = size * 2; // 2x texel density
++  ctx.scale(2, 2);
+ 
+   if (sketch) {
+     ctx.fillStyle = '#ddd6c7';
